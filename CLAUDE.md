@@ -28,6 +28,8 @@ Loaded via `load_dotenv()` at the top of the notebook.
 | `.env` | API keys (gitignored) |
 | `.vscode/settings.json` | Points VS Code to `venv/Scripts/python.exe` |
 | `venv/` | Isolated Python environment |
+| `tools/linkedin_agent/` | Vendored from linkedin-agent-skill (MIT): `humanize.py`, `detect.py`, `slop.json`, `hooks.json` |
+| `linkedin-agent-skill/` | Local clone of the upstream repo (gitignored, not used at runtime) |
 
 ## Agent Architecture
 
@@ -53,7 +55,9 @@ class ResearchOutput(BaseModel):
     summary: str                     # used by Researcher and Analyst
 
 class LinkedInOutput(BaseModel):
-    hook: str                        # opening line
+    hook_options: List[str]          # 3 options, "#<id> <formula>: <text>" from hooks.json
+    hook: str                        # opening line (the strongest option)
+    opening: str                     # 2-4 sentence intro after the hook
     body: str                        # full post/article with emojis
     hashtags: List[str]              # 3-7 tags, never inside body
     format_used: str                 # traceability
@@ -77,12 +81,22 @@ class LinkedInOutput(BaseModel):
 
 ```python
 post = await manager_run(user_query, format_type, my_thoughts=my_thoughts)
+post, check = await polish_post(post)   # humanize + score, one rewrite if not PASS
+print(post.hook_options)
 print(post.hook)
 print(post.body)
 print("  ".join(post.hashtags))
 ```
 
 To publish, run `export_post_text(post)`. It saves a plain-text `outputs/post_<format>_<timestamp>.txt` and copies it to the clipboard, ready to paste into LinkedIn by hand. LinkedIn doesn't allow automated posting from personal accounts, and the LinkedIn MCP has no post tool.
+
+## Hooks and Humanizer
+
+- **Hooks:** the Writer's instructions include the 21 formulas from `tools/linkedin_agent/hooks.json`. It returns 3 `hook_options` from different formulas and writes the post on the strongest one.
+- **Humanizer:** `post, check = await polish_post(post, rewrite=True)` cleans hook, opening, body and hook options (not hashtags): invisible characters, em dashes, curly quotes, stock words from `slop.json`. It then scores the text 0-100 with `detect.py` (PASS / REVIEW / FLAGGED). If the verdict isn't PASS, the Writer revises the post once, and the revision is kept only if it scores higher.
+- `export_post_text` runs `humanize_post` again (it's safe to repeat) and prints the score. Pass `humanize=False` to skip it.
+- The scores are local heuristics, not a real AI-detector verdict. To keep a word the cleaner replaces, delete it from `slop.json`.
+- The Writer is told not to use em dashes, because the cleaner turns them into commas and that creates run-on sentences. It is also told not to invent personal experiences, a risk with "Contrarian Take"-style templates and the VOICE rewrite tip.
 
 ## Own Thoughts (optional)
 

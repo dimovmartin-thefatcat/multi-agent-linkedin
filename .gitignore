@@ -13,6 +13,9 @@ __pycache__/
 outputs/
 linkedin_*.md
 
+# Third-party clone (the files we use are vendored in tools/linkedin_agent/)
+linkedin-agent-skill/
+
 # OS
 .DS_Store
 Thumbs.db
