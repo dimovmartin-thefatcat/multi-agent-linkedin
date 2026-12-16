@@ -9,6 +9,13 @@ Set-Location $PSScriptRoot
 $web = "dashboard\web"
 
 if (Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
+    # Started twice: show the running dashboard instead of failing
+    $running = try { Invoke-RestMethod "http://127.0.0.1:$Port/api/config" -TimeoutSec 5 } catch { $null }
+    if ($running.agents) {
+        Write-Host "The dashboard is already running. Opening http://127.0.0.1:$Port"
+        Start-Process "http://127.0.0.1:$Port"
+        exit 0
+    }
     throw "Port $Port is already in use. Close the other program or pass -Port with another number."
 }
 

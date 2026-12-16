@@ -26,7 +26,8 @@ Loaded via `load_dotenv()` at the top of the notebook.
 |---|---|
 | `multi_agent_workflows.ipynb` | Main notebook — all agents, pipeline, and tests |
 | `dashboard/` | Local web dashboard: `server/` (Starlette) and `web/` (React) |
-| `run_dashboard.ps1` | Builds and starts the dashboard |
+| `run_dashboard.ps1` | Builds and starts the dashboard, opens the browser |
+| `run_dashboard.bat` | Double-click wrapper for `run_dashboard.ps1` |
 | `.env` | API keys (gitignored) |
 | `.vscode/settings.json` | Points VS Code to `venv/Scripts/python.exe` |
 | `venv/` | Isolated Python environment |
@@ -125,7 +126,7 @@ A local web app that runs both pipelines and shows each agent working, its searc
 .\run_dashboard.ps1 -Demo    # sample data, no API calls
 ```
 
-If PowerShell blocks the script, use `powershell -ExecutionPolicy Bypass -File .\run_dashboard.ps1`.
+Or double-click `run_dashboard.bat`, which does the same and opens the browser. Closing its window stops the dashboard.
 
 - Click an agent to see its input, output, searches and instructions.
 - Turn on **Pause between agents** to read or edit each output before the next agent gets it.
