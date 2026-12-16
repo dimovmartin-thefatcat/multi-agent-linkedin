@@ -72,6 +72,7 @@ export function RunsView({ onOpen }: { onOpen: (run: RunSummary) => void }) {
                   </span>
                   <span className="text-xs text-dim">
                     {"topic" in run.inputs ? label(run.inputs.format_type) : `Comment, ${label(run.inputs.stance).toLowerCase()}`}
+                    {run.directions.length > 0 && `, directions: ${run.directions.at(-1)}`}
                   </span>
                 </span>
                 {run.usage.length > 0 && <span className="font-mono text-xs text-dim">{costText(total(run.usage))}</span>}

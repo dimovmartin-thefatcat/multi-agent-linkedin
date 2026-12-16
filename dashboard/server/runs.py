@@ -9,6 +9,7 @@ import threading
 import time
 import traceback
 import uuid
+from dataclasses import dataclass
 
 from pydantic import BaseModel, ValidationError
 
@@ -19,6 +20,9 @@ FORMATS = ("short_post", "long_article", "celebration", "reaction")
 TERMINAL = ("completed", "failed", "stopped")
 NOT_EMPTY = ("summary", "main_claims", "hook", "body", "comment")  # fields the next step relies on
 MIN_WORDS, MAX_WORDS = 10, 500
+PAUSES = ("research", "all", "never")  # when a run waits for review
+MAX_AGES = {"month": 30, "half_year": 182, "year": 365, "any": None}  # source age limit in days
+PIPELINES = {"post": ("Researcher", "Analyst", "Writer"), "comment": ("Reader", "Researcher", "Commenter")}
 
 
 class InputError(ValueError):
@@ -29,6 +33,12 @@ class Conflict(RuntimeError):
     """The request doesn't fit the run's current state."""
 
 
+@dataclass
+class Review:
+    output: BaseModel | None = None  # the user's edited version, if any
+    directions: str = ""             # set when the step should be redone
+
+
 def clean_inputs(workflow: str, raw: dict, stances) -> dict:
     def text(key):
         value = raw.get(key) or ""
@@ -36,13 +46,18 @@ def clean_inputs(workflow: str, raw: dict, stances) -> dict:
             raise InputError(f"{key} must be text.")
         return value.strip()
 
+    if raw.get("max_age", "year") not in tuple(MAX_AGES):
+        raise InputError(f"Choose a source age: {', '.join(MAX_AGES)}.")
+    research = {"focus": text("focus"), "avoid": text("avoid"), "max_age": raw.get("max_age", "year"),
+                "several_sources": bool(raw.get("several_sources", True))}
+
     if workflow == "post":
         if not text("topic"):
             raise InputError("Enter a topic for the post.")
         if raw.get("format_type") not in FORMATS:
             raise InputError(f"Choose a format: {', '.join(FORMATS)}.")
         return {"topic": text("topic"), "format_type": raw["format_type"],
-                "my_thoughts": text("my_thoughts"), "rewrite": bool(raw.get("rewrite", True))}
+                "my_thoughts": text("my_thoughts"), "rewrite": bool(raw.get("rewrite", True)), **research}
 
     if workflow == "comment":
         if not text("article_text") and not text("article_url"):
@@ -55,7 +70,7 @@ def clean_inputs(workflow: str, raw: dict, stances) -> dict:
         if not isinstance(words, int) or isinstance(words, bool) or not MIN_WORDS <= words <= MAX_WORDS:
             raise InputError(f"Word count must be between {MIN_WORDS} and {MAX_WORDS}.")
         return {"article_text": text("article_text"), "article_url": text("article_url"),
-                "stance": raw["stance"], "word_count": words, "my_thoughts": text("my_thoughts")}
+                "stance": raw["stance"], "word_count": words, "my_thoughts": text("my_thoughts"), **research}
 
     raise InputError("workflow must be 'post' or 'comment'.")
 
@@ -66,7 +81,7 @@ def _readable(exc: BaseException) -> str:
 
 
 class Run:
-    def __init__(self, module, workflow: str, inputs: dict, pause: bool, loop, model_factory=None):
+    def __init__(self, module, workflow: str, inputs: dict, pause: str, loop, model_factory=None):
         self.id = uuid.uuid4().hex[:12]
         self.module, self.workflow, self.inputs, self.pause = module, workflow, inputs, pause
         self.status = "running"
@@ -75,6 +90,10 @@ class Run:
         self.usage: list[dict] = []
         self.result: BaseModel | None = None
         self.humanizer_passes = 0
+        self.directions: list[dict] = []    # {"agent", "text"}: what the user asked for, oldest first
+        self.outputs: dict[str, dict] = {}  # each agent's approved output
+        self.reuse: dict[str, dict] = {}    # outputs taken from the run being redone
+        self.sent_back: dict[str, dict] = {}  # the version a redo starts from
         self._model_factory = model_factory
         self._steps = 0
         self._lock = threading.Lock()
@@ -103,21 +122,26 @@ class Run:
     def model_for(self, agent, rewrite: bool):
         return self._model_factory(agent, rewrite, self.inputs) if self._model_factory else None
 
-    async def wait_for_review(self, step: int, agent, output):
-        """Block the pipeline until resume(); returns the edited output, or None if unchanged."""
+    def pauses_after(self, agent_name: str) -> bool:
+        return self.pause == "all" or (self.pause == "research" and agent_name == "Researcher")
+
+    async def wait_for_review(self, agent, output) -> Review:
+        """Block the pipeline until resume()."""
+        step = self._steps
         future = asyncio.get_running_loop().create_future()
         with self._lock:
             self._review = {"step": step, "type": agent.output_type, "future": future}
             self.status = "paused"
         self.emit("awaiting_review", step=step, agent=agent.name, output=output.model_dump())
-        edited = await future
-        self.emit("review_done", step=step, agent=agent.name, edited=edited is not None,
-                  output=(output if edited is None else edited).model_dump())
-        return edited
+        review = await future
+        self.emit("review_done", step=step, agent=agent.name, edited=review.output is not None,
+                  directions=review.directions, output=(output if review.output is None else review.output).model_dump())
+        return review
 
     # -- used by the web server, from another thread --
 
-    def resume(self, step: int, edited: dict | None = None) -> None:
+    def resume(self, step: int, edited: dict | None = None, directions: str = "") -> None:
+        """Continue a paused run. With directions, the same agent redoes its step instead."""
         with self._lock:
             review = self._review
             if review is None or review["step"] != step:
@@ -136,7 +160,7 @@ class Run:
             self._review = None
             self.status = "running"
         self._loop.call_soon_threadsafe(
-            lambda: review["future"].done() or review["future"].set_result(value))
+            lambda: review["future"].done() or review["future"].set_result(Review(value, directions)))
 
     def stop(self) -> None:
         with self._lock:
@@ -149,7 +173,8 @@ class Run:
     def summary(self) -> dict:
         return {"id": self.id, "workflow": self.workflow, "status": self.status,
                 "created": round(self.created * 1000), "inputs": self.inputs, "pause": self.pause,
-                "usage": list(self.usage)}
+                "usage": list(self.usage),
+                "directions": [d["text"] for d in self.directions]}
 
     # -- the run itself --
 
@@ -174,17 +199,22 @@ class Run:
             if self._stop_requested:
                 raise asyncio.CancelledError
         current_run.set(self)
-        self.emit("run_started", workflow=self.workflow, inputs=self.inputs, pause=self.pause)
+        self.emit("run_started", workflow=self.workflow, inputs=self.inputs, pause=self.pause,
+                  directions=[d["text"] for d in self.directions])
         nb, i = self.module, self.inputs
+        settings = nb.ResearchSettings(focus=i["focus"], avoid=i["avoid"], max_age_days=MAX_AGES[i["max_age"]],
+                                       several_sources=i["several_sources"])
 
         if self.workflow == "post":
-            post = await nb.manager_run(i["topic"], i["format_type"], my_thoughts=i["my_thoughts"])
+            post = await nb.manager_run(i["topic"], i["format_type"], my_thoughts=i["my_thoughts"],
+                                        settings=settings)
             post, check = await nb.polish_post(post, rewrite=i["rewrite"], show=False)
             self.result = post
             result = {"post": post.model_dump(), "text": nb.post_to_text(post), "check": public_check(check)}
         else:
             reply = await nb.comment_run(i["article_text"], i["stance"], i["article_url"] or None,
-                                         word_count=i["word_count"], my_thoughts=i["my_thoughts"])
+                                         word_count=i["word_count"], my_thoughts=i["my_thoughts"],
+                                         settings=settings)
             self.result = reply
             result = {"comment": reply.model_dump(), "text": reply.comment}
         self._finish("completed", "run_completed", result=result)
@@ -198,12 +228,35 @@ class RunManager:
         self._loop = asyncio.new_event_loop()
         threading.Thread(target=self._loop.run_forever, name="agent-runs", daemon=True).start()
 
-    def start(self, workflow: str, inputs: dict, pause: bool = False) -> Run:
-        inputs = clean_inputs(workflow, inputs, self.module.VALID_STANCES)
+    def start(self, workflow: str, inputs: dict, pause: str = "research") -> Run:
+        return self._launch(workflow, clean_inputs(workflow, inputs, self.module.VALID_STANCES), pause)
+
+    def redo(self, base: Run, start_at: str, directions: str, pause: str = "research") -> Run:
+        """Start a new run from a finished one, redoing the research or only the writing."""
+        if base.status != "completed":
+            raise Conflict("Only a finished run can be redone.")
+        agents = PIPELINES[base.workflow]
+        if start_at not in ("research", "writing"):
+            raise InputError("Choose whether to redo the research or only the writing.")
+        first = "Researcher" if start_at == "research" else agents[-1]
+
+        def prepare(run: Run) -> None:
+            run.directions = [*base.directions, {"agent": first, "text": directions}]
+            run.reuse = {name: base.outputs[name] for name in agents[:agents.index(first)]}
+            # The writing agent's last word is the finished piece, not its first draft
+            run.sent_back = {first: base.outputs[first] if start_at == "research" else base.result.model_dump()}
+
+        return self._launch(base.workflow, base.inputs, pause, prepare)
+
+    def _launch(self, workflow: str, inputs: dict, pause: str, prepare=None) -> Run:
+        if pause not in PAUSES:
+            raise InputError(f"Choose when to pause: {', '.join(PAUSES)}.")
         with self._lock:
             if any(r.status not in TERMINAL for r in self.runs.values()):
                 raise Conflict("A run is already in progress. Stop it or wait for it to finish.")
             run = Run(self.module, workflow, inputs, pause, self._loop, self._model_factory)
+            if prepare:
+                prepare(run)
             self.runs[run.id] = run
         asyncio.run_coroutine_threadsafe(run.main(), self._loop)
         return run

@@ -108,9 +108,24 @@ Both `manager_run` and `comment_run` take `my_thoughts: str = ""` (bullets or fr
 - Blank: the output is built from research + analysis only (no change in behaviour)
 - Filled: your views become the core of the piece, in the first person, backed by the research. On opinions they win over the analysis; on facts the research still wins. Comments stay positive even if your notes are critical.
 
+## Research Settings (optional)
+
+Both `manager_run` and `comment_run` take `settings: ResearchSettings | None = None`:
+
+| Field | Default | Effect |
+|---|---|---|
+| `focus` | `""` | What to concentrate on |
+| `avoid` | `""` | What to leave out |
+| `max_age_days` | `365` | Oldest sources to use; `None` = any age |
+| `several_sources` | `True` | Don't build the piece on a single study |
+
+- `settings.scope()` turns them into instructions that the Researcher, Analyst and Writer (or Commenter) all receive. `research_request(topic, settings)` builds the Researcher's input, including today's date.
+- The settings object is also the SDK run `context`, so `tavily_search` applies the date limit itself. Tavily still returns pages without a known date; each result shows `Published:` so the Researcher can judge them.
+- A recent page can quote an old study, which a date filter can't catch. The Researcher's instructions say the study's own date counts.
+
 ## Comment Agent
 
-`comment_run(article_text, stance, article_url=None, word_count=80, my_thoughts="") -> CommentOutput` drafts a reply to someone else's post. The pipeline is Reader → Researcher → Commenter. The comment is a **draft**: post it by hand, because LinkedIn doesn't allow automated commenting from personal accounts.
+`comment_run(article_text, stance, article_url=None, word_count=80, my_thoughts="", settings=None) -> CommentOutput` drafts a reply to someone else's post. The pipeline is Reader → Researcher → Commenter. The comment is a **draft**: post it by hand, because LinkedIn doesn't allow automated commenting from personal accounts.
 
 - Stances: `add_value`, `new_perspective`, `question`, `congrats`
 - Rules: 1–3 specific article points, always positive (never criticise), length set by `word_count` (±10%), no hashtags, written in the `voice_profile.md` voice
@@ -129,7 +144,9 @@ A local web app that runs both pipelines and shows each agent working, its searc
 Or double-click `run_dashboard.bat`, which does the same and opens the browser. Closing its window stops the dashboard.
 
 - Click an agent to see its input, output, searches and instructions.
-- Turn on **Pause between agents** to read or edit each output before the next agent gets it.
+- Runs pause after the research by default. Edit the findings, or say what should change and **send it back**: the agent does its step again and the later agents follow your directions too. **Pause for review** can also stop after every agent, or never.
+- **Focus on**, **Leave out**, **Sources from last** and **Use several sources** steer the research before you start.
+- **Change direction** on a finished post or comment redoes it, starting from the research or only the writing.
 - **Usage** shows tokens and estimated cost per agent and in total, for one run or all runs since the start.
 - Run history lasts until the server stops. Saved files go to `outputs/` (demo: `outputs/demo/`).
 
@@ -137,6 +154,7 @@ Or double-click `run_dashboard.bat`, which does the same and opens the browser. 
 
 - **The notebook stays the source of truth.** `dashboard/server/notebook_loader.py` executes only the definitions the dashboard needs (listed in `REQUIRED`), never the cells that run agents. Restart the server after editing the notebook. If you rename one of those names, update `REQUIRED`.
 - `instrumented.py` swaps `Runner`, `humanize_post` and `_tavily_extract` inside the loaded module for versions that emit events. `manager_run`, `polish_post` and `comment_run` run unchanged, so don't copy pipeline logic into the server.
+- A sent-back step runs again with the directions and the rejected version in its input. The rejected version is then taken out of the shared session, so later agents see only the approved one. Redoing a finished run starts a new run that reuses the earlier agents' outputs.
 - An output edited during a pause also replaces the last assistant message in the `SQLiteSession`. Otherwise later agents would still see the original.
 - `runs.py` allows one active run at a time. `app.py` listens on 127.0.0.1 only and accepts only JSON POSTs, so other websites can't start paid runs.
 - `dashboard/web/` is React + TypeScript + Vite + Tailwind. `src/lib/run.ts` turns the event stream into UI state; node positions and connector paths are in `src/components/Canvas.tsx`.
@@ -146,7 +164,7 @@ Or double-click `run_dashboard.bat`, which does the same and opens the browser. 
 
 ## Key Tool: `tavily_search`
 
-Calls `https://api.tavily.com/search` directly via `requests`. Defined with `@function_tool` wrapping `_tavily_search_impl()`. Test the HTTP layer without the SDK by calling `_tavily_search_impl(query, max_results)` directly.
+Calls `https://api.tavily.com/search` directly via `requests`. Defined with `@function_tool` wrapping `_tavily_search_impl()`. Test the HTTP layer without the SDK by calling `_tavily_search_impl(query, max_results, start_date=None)` directly.
 
 ## Common Issues
 

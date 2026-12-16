@@ -15,14 +15,23 @@ export interface Check {
   rewrite_score: number | null;
 }
 
-export interface PostInputs {
+export type Pause = "research" | "all" | "never";
+
+export interface ResearchInputs {
+  focus: string;
+  avoid: string;
+  max_age: string;
+  several_sources: boolean;
+}
+
+export interface PostInputs extends ResearchInputs {
   topic: string;
   format_type: string;
   my_thoughts: string;
   rewrite: boolean;
 }
 
-export interface CommentInputs {
+export interface CommentInputs extends ResearchInputs {
   article_text: string;
   article_url: string;
   stance: string;
@@ -50,8 +59,9 @@ export interface RunSummary {
   status: RunStatus;
   created: number;
   inputs: PostInputs | CommentInputs;
-  pause: boolean;
+  pause: Pause;
   usage: UsageEntry[];
+  directions: string[];
 }
 
 export interface AgentInfo {
@@ -66,6 +76,7 @@ export interface Config {
   demo: boolean;
   formats: string[];
   stances: string[];
+  maxAges: string[];
   minWords: number;
   maxWords: number;
   pricesChecked: string;
@@ -82,9 +93,9 @@ interface StepBase extends Base {
 }
 
 export type RunEvent =
-  | (Base & { type: "run_started"; workflow: Workflow; inputs: PostInputs | CommentInputs; pause: boolean })
+  | (Base & { type: "run_started"; workflow: Workflow; inputs: PostInputs | CommentInputs; pause: Pause; directions: string[] })
   | (Base & { type: "article_fetched"; url: string; ok: boolean; chars: number })
-  | (StepBase & { type: "agent_started"; input: string; rewrite: boolean })
+  | (StepBase & { type: "agent_started"; input: string; rewrite: boolean; redo: boolean; reused: boolean })
   | (StepBase & { type: "agent_delta"; text: string })
   | (StepBase & { type: "tool_called"; tool: string; call_id: string; args: { query?: string } })
   | (StepBase & { type: "tool_result"; call_id: string; output: string })
@@ -92,10 +103,10 @@ export type RunEvent =
       type: "agent_completed";
       output: Output;
       duration: number;
-      usage: UsageEntry;
+      usage: UsageEntry | null; // null when reused from an earlier run
     })
   | (StepBase & { type: "awaiting_review"; output: Output })
-  | (StepBase & { type: "review_done"; output: Output; edited: boolean })
+  | (StepBase & { type: "review_done"; output: Output; edited: boolean; directions: string })
   | (Base & { type: "humanizer_result"; number: number; check: Check })
   | (Base & { type: "run_completed"; result: Result })
   | (Base & { type: "run_failed"; error: string })

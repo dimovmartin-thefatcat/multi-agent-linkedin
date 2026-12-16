@@ -1,20 +1,82 @@
-import { Check, Copy, Download, X } from "lucide-react";
+import { Check, Copy, Download, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, errorText } from "../lib/api";
+import { api, errorText, type StartAt } from "../lib/api";
 import { label, words } from "../lib/text";
 import type { Result, Workflow } from "../lib/types";
 import { ScoreBars, verdictColor } from "./Nodes";
 
 const POST_LIMIT = 3000;
 
-export function ResultDialog({ runId, workflow, result, onClose }: {
+function RedoForm({ noun, locked, onRedo }: {
+  noun: string;
+  locked: string | null;
+  onRedo: (startAt: StartAt, directions: string) => Promise<void>;
+}) {
+  const [startAt, setStartAt] = useState<StartAt>("research");
+  const [directions, setDirections] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit() {
+    setBusy(true);
+    setError("");
+    try {
+      await onRedo(startAt, directions);
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="border-t border-line px-5 py-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <label className="block">
+        <span className="mb-1.5 block text-[13px] font-medium">What should change?</span>
+        <textarea
+          autoFocus
+          required
+          className="field h-20 resize-none"
+          value={directions}
+          onChange={(e) => setDirections(e.target.value)}
+          placeholder="Focus on Conversational AI in customer service. Don't build it around the 2023 survey."
+        />
+      </label>
+      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
+        <label className="flex items-center gap-2">
+          <input type="radio" name="start" className="accent-cyan" checked={startAt === "research"} onChange={() => setStartAt("research")} />
+          Redo the research and the {noun}
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="start" className="accent-cyan" checked={startAt === "writing"} onChange={() => setStartAt("writing")} />
+          Keep the research, rewrite the {noun}
+        </label>
+        <button className="btn btn-primary ml-auto" disabled={busy || locked !== null || !directions.trim()}>
+          <RotateCcw size={14} aria-hidden /> {locked ?? "Start redo"}
+        </button>
+      </div>
+      <p role="alert" className="mt-2 text-[13px] text-bad empty:hidden">{error}</p>
+    </form>
+  );
+}
+
+export function ResultDialog({ runId, workflow, result, startRedo, locked, onRedo, onClose }: {
   runId: string;
   workflow: Workflow;
   result: Result;
+  startRedo: boolean;
+  locked: string | null;
+  onRedo: (startAt: StartAt, directions: string) => Promise<void>;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [copied, setCopied] = useState(false);
+  const [redoing, setRedoing] = useState(startRedo);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
   const { text, post, comment, check } = result;
   const noun = workflow === "post" ? "post" : "comment";
@@ -94,6 +156,8 @@ export function ResultDialog({ runId, workflow, result, onClose }: {
           </div>
         </div>
 
+        {redoing && <RedoForm noun={noun} locked={locked} onRedo={onRedo} />}
+
         <footer className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3.5">
           <button type="button" className="btn btn-primary" onClick={copy}>
             {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />} {copied ? "Copied" : `Copy ${noun}`}
@@ -102,6 +166,9 @@ export function ResultDialog({ runId, workflow, result, onClose }: {
             <button type="button" className="btn" onClick={() => save("txt")}><Download size={14} aria-hidden /> Save as text</button>
           )}
           <button type="button" className="btn" onClick={() => save("md")}><Download size={14} aria-hidden /> Save as Markdown</button>
+          <button type="button" className="btn ml-auto aria-expanded:border-cyan" aria-expanded={redoing} onClick={() => setRedoing(!redoing)}>
+            <RotateCcw size={14} aria-hidden /> Change direction
+          </button>
           <p role="status" className={`w-full text-xs break-all ${message?.bad ? "text-bad" : "text-dim"}`}>
             {message?.text ?? "Paste it into LinkedIn yourself. LinkedIn doesn't allow automated posting from personal accounts."}
           </p>

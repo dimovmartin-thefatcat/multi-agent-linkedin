@@ -81,7 +81,9 @@ class PipelineTest(unittest.TestCase):
         self.manager = RunManager(self.module, factory, output_dir=tmp.name)
 
     def finish(self, workflow, inputs, status="completed"):
-        run = self.manager.start(workflow, inputs)
+        return self.wait_done(self.manager.start(workflow, inputs, pause="never"), status)
+
+    def wait_done(self, run, status="completed"):
         wait_for(lambda: run.status in TERMINAL)
         self.assertEqual(run.status, status, run.events[-1])
         return run
@@ -120,6 +122,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual([s[0] for s in steps(run)], ["Reader", "Researcher", "Commenter"])
         self.assertFalse(next(e for e in run.events if e["type"] == "article_fetched")["ok"])
         self.assertEqual(next(e for e in run.events if e["type"] == "agent_started")["input"], "Tone matters.")
+        self.assertEqual(run.events[0]["pause"], "never")
 
     def test_failure_is_reported_and_frees_the_slot(self):
         with contextlib.redirect_stderr(io.StringIO()):
@@ -128,7 +131,7 @@ class PipelineTest(unittest.TestCase):
         self.finish("post", POST)
 
     def test_edit_reaches_the_next_agent_and_the_session(self):
-        run = self.manager.start("post", POST, pause=True)
+        run = self.manager.start("post", POST, pause="all")
         wait_for(lambda: run.status == "paused")
         with self.assertRaises(Conflict):
             self.manager.start("post", POST)
@@ -141,7 +144,7 @@ class PipelineTest(unittest.TestCase):
         run.resume(1, {"summary": "EDITED FINDINGS"})
         wait_for(lambda: len(steps(run)) == 2 and run.status == "paused")
         analyst = [e for e in run.events if e["type"] == "agent_started"][1]
-        self.assertEqual(analyst["input"], "EDITED FINDINGS")
+        self.assertIn("EDITED FINDINGS", analyst["input"])
 
         history = json.dumps(asyncio.run(self.sessions[0].get_items()))
         self.assertIn("EDITED FINDINGS", history)
@@ -166,10 +169,70 @@ class PipelineTest(unittest.TestCase):
         self.assertIs(loops[0], loops[1])
         self.assertFalse(loops[0].is_closed())
 
+    def history(self, index=-1):
+        return json.dumps(asyncio.run(self.sessions[index].get_items()))
+
+    def started(self, run, agent):
+        return [e for e in run.events if e["type"] == "agent_started" and e["agent"] == agent]
+
+    def test_send_back_redoes_the_research_until_approved(self):
+        run = self.manager.start("post", POST)  # default: pause after the research only
+        for attempt, note in ((1, "Only voice agents"), (2, "Nothing from 2023")):
+            wait_for(lambda: run.status == "paused" and len(self.started(run, "Researcher")) == attempt)
+            run.resume(attempt, directions=note)
+        wait_for(lambda: run.status == "paused" and len(self.started(run, "Researcher")) == 3)
+        history = self.history()
+        self.assertNotIn("Version that was sent back", history)
+        self.assertEqual(history.count("Demo finding: 62%"), 1)  # only the latest version is left
+        run.resume(3)
+        self.wait_done(run)
+
+        second = self.started(run, "Researcher")[1]
+        self.assertTrue(second["redo"])
+        self.assertIn("Version that was sent back", second["input"])
+        for agent in ("Analyst", "Writer"):  # directions reach everyone after the Researcher, rewrite included
+            for event in self.started(run, agent):
+                self.assertIn("Only voice agents", event["input"])
+                self.assertIn("Nothing from 2023", event["input"])
+                self.assertNotIn("Version that was sent back", event["input"])
+        searches = [e for e in run.events if e["type"] == "tool_called"]
+        self.assertEqual(len(searches), 6)  # each redo searches again
+
+    def test_redo_a_finished_post_from_writing_reuses_the_research(self):
+        base = self.finish("post", POST)
+        run = self.wait_done(self.manager.redo(base, "writing", "Shorter, please", pause="research"))
+        self.assertEqual([(e["agent"], e["reused"]) for e in run.events if e["type"] == "agent_started"][:3],
+                         [("Researcher", True), ("Analyst", True), ("Writer", False)])
+        writer = self.started(run, "Writer")[0]["input"]
+        self.assertIn("Shorter, please", writer)
+        self.assertIn(base.result.opening, json.loads(writer.split("Version that was sent back:\n")[1])["opening"])
+        self.assertEqual({u["agent"] for u in run.usage}, {"Writer"})
+        self.assertIn("Demo finding", self.history())
+
+    def test_redo_a_finished_comment_from_research(self):
+        base = self.finish("comment", COMMENT)
+        run = self.wait_done(self.manager.redo(base, "research", "Newer studies", pause="never"))
+        self.assertEqual([(e["agent"], e["reused"], e["redo"]) for e in run.events if e["type"] == "agent_started"],
+                         [("Reader", True, False), ("Researcher", False, True), ("Commenter", False, False)])
+        self.assertIn("Newer studies", self.started(run, "Commenter")[0]["input"])
+
+    def test_research_settings_reach_the_agents_and_the_search(self):
+        dates = []
+        search = self.module._tavily_search_impl
+        self.module._tavily_search_impl = lambda q, n=2, start_date=None: dates.append(start_date) or search(q, n)
+        run = self.finish("post", {**POST, "focus": "voice agents", "avoid": "general GenAI", "max_age": "month"})
+        for agent in ("Researcher", "Analyst", "Writer"):
+            self.assertIn("Focus on: voice agents", self.started(run, agent)[0]["input"])
+            self.assertIn("Leave out: general GenAI", self.started(run, agent)[0]["input"])
+        self.assertEqual(dates, [self.module.ResearchSettings(max_age_days=30).start_date()] * 2)
+        dates.clear()
+        self.finish("post", {**POST, "max_age": "any"})
+        self.assertEqual(dates, [None, None])
+
     def test_input_validation(self):
         for workflow, inputs in (("post", {**POST, "topic": " "}), ("post", {**POST, "format_type": "x"}),
                                  ("comment", {**COMMENT, "article_text": ""}), ("comment", {**COMMENT, "word_count": 5}),
-                                 ("comment", {**COMMENT, "article_url": "ftp://x"}), ("nope", {})):
+                                 ("comment", {**COMMENT, "article_url": "ftp://x"}), ("post", {**POST, "max_age": "decade"}), ("nope", {})):
             with self.subTest(workflow=workflow, inputs=inputs), self.assertRaises(InputError):
                 self.manager.start(workflow, inputs)
 

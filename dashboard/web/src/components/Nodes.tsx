@@ -77,7 +77,7 @@ export function AgentCard({ name, order, run, onOpen }: {
         <span className="text-sm font-semibold">{name}</span>
         <span className={`ml-auto flex items-center gap-1 text-xs ${step ? STATUS[step.status].color : "text-dim"}`}>
           {step?.status === "done" && <Check size={13} aria-hidden />}
-          {step ? (step.rewrite && working ? "Revising" : STATUS[step.status].text) : `Step ${order}`}
+          {step ? (step.rewrite && working ? "Revising" : step.redo && working ? "Redoing" : step.reused ? "Reused" : STATUS[step.status].text) : `Step ${order}`}
         </span>
       </span>
       <span className="flex min-h-0 flex-1 flex-col p-3">
@@ -90,7 +90,8 @@ export function AgentCard({ name, order, run, onOpen }: {
         </span>
         {step && (
           <span className="mt-2 flex gap-3 font-mono text-[11px] text-dim">
-            <span>{step.duration !== undefined ? `${step.duration}s` : elapsed(now - step.startedAt)}</span>
+            {!step.reused && <span>{step.duration !== undefined ? `${step.duration}s` : elapsed(now - step.startedAt)}</span>}
+            {step.reused && <span>from the earlier run</span>}
             {used && <span>{compact(tokensOf(used))} tok</span>}
             {used && <span>{costText(used)}</span>}
             {step.edited && <span className="text-warn">edited</span>}
@@ -119,12 +120,12 @@ export function Hub({ workflow, run, onReview }: { workflow: Workflow; run: RunS
   const now = useNow(active);
   const used = total(run.steps.flatMap((s) => s.usage ?? []));
   const current = run.steps.findLast((s) => s.status === "working" || s.status === "review");
-  const segments: (Step["status"] | undefined)[] = PIPELINE[workflow].map((name) => run.steps.find((s) => s.agent === name)?.status);
+  const segments: (Step["status"] | undefined)[] = PIPELINE[workflow].map((name) => run.steps.findLast((s) => s.agent === name)?.status);
   if (workflow === "post") segments.push(run.checks.length ? "done" : undefined); // the Humanizer
 
   const message = {
     idle: "Ready",
-    running: current ? `${current.agent} is ${current.rewrite ? "revising" : "working"}` : "Handing over",
+    running: current ? `${current.agent} is ${current.redo ? "redoing its work" : current.rewrite ? "revising" : "working"}` : "Handing over",
     paused: `${current?.agent ?? "Agent"} is waiting`,
     completed: "Finished",
     failed: "Run failed",
@@ -167,7 +168,8 @@ export function Hub({ workflow, run, onReview }: { workflow: Workflow; run: RunS
 }
 
 export function SearchCard({ run }: { run: RunState }) {
-  const tools = run.steps.flatMap((s) => s.tools);
+  const research = run.steps.findLast((s) => s.agent === "Researcher");
+  const tools = research?.tools ?? []; // only the latest version's searches
   const searching = tools.some((t) => t.output === undefined) && isActive(run);
   return (
     <section className="card flex h-full flex-col" data-state={searching ? "working" : "idle"}>
@@ -178,7 +180,11 @@ export function SearchCard({ run }: { run: RunState }) {
         </span>
       </h2>
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3 text-xs" tabIndex={0} aria-label="Search queries and sources">
-        {!tools.length && <p className="text-dim">The Researcher's searches and sources appear here.</p>}
+        {!tools.length && (
+          <p className="text-dim">
+            {research?.reused ? "Research reused from the earlier run. Open that run to see its searches." : "The Researcher's searches and sources appear here."}
+          </p>
+        )}
         {tools.map((tool) => (
           <div key={tool.id}>
             <p className={`font-mono text-[11.5px] text-cyan ${tool.output === undefined && searching ? "animate-search" : ""}`}>
@@ -194,7 +200,7 @@ export function SearchCard({ run }: { run: RunState }) {
               >
                 <FileText size={12} className="shrink-0 text-dim" aria-hidden />
                 <span className="truncate">{s.title}</span>
-                <span className="ml-auto shrink-0 text-dim">{host(s.url)}</span>
+                <span className="ml-auto shrink-0 text-dim">{host(s.url)}, {s.date}</span>
               </a>
             ))}
           </div>
@@ -259,7 +265,12 @@ export function HumanizerCard({ run, onOpen }: { run: RunState; onOpen: () => vo
   );
 }
 
-export function ResultCard({ workflow, run, onOpen }: { workflow: Workflow; run: RunState; onOpen: () => void }) {
+export function ResultCard({ workflow, run, onOpen, onRedo }: {
+  workflow: Workflow;
+  run: RunState;
+  onOpen: () => void;
+  onRedo: () => void;
+}) {
   const name = workflow === "post" ? "LinkedIn post" : "LinkedIn comment";
   const { result } = run;
   return (
@@ -291,9 +302,12 @@ export function ResultCard({ workflow, run, onOpen }: { workflow: Workflow; run:
         )}
       </div>
       {result && (
-        <div className="border-t border-line p-3">
-          <button type="button" className="btn w-full" onClick={onOpen}>
+        <div className="flex gap-2 border-t border-line p-3">
+          <button type="button" className="btn flex-1" onClick={onOpen}>
             <ExternalLink size={14} aria-hidden /> Open {workflow === "post" ? "post" : "comment"}
+          </button>
+          <button type="button" className="btn flex-1" onClick={onRedo}>
+            <RotateCcw size={14} aria-hidden /> Change direction
           </button>
         </div>
       )}

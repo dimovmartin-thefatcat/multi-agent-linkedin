@@ -55,9 +55,12 @@ export function elapsed(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** Parse the notebook's "Title: / URL: / Content:" search output. */
-export function sources(output: string): { title: string; url: string }[] {
-  return [...output.matchAll(/^Title: (.*)\nURL: (https?:\/\/\S+)$/gm)].map(([, title, url]) => ({ title, url }));
+/** Parse the notebook's "Title: / URL: / Published: / Content:" search output. */
+export function sources(output: string): { title: string; url: string; date: string }[] {
+  return [...output.matchAll(/^Title: (.*)\nURL: (https?:\/\/\S+)(?:\nPublished: (.*))?$/gm)].map(([, title, url, published]) => {
+    const time = Date.parse(published ?? "");
+    return { title, url, date: Number.isNaN(time) ? "no date" : new Date(time).toLocaleDateString("en-GB", { month: "short", year: "numeric" }) };
+  });
 }
 
 export const host = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : url);

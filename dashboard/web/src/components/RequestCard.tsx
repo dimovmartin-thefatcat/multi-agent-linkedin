@@ -1,18 +1,20 @@
 import { Play, User } from "lucide-react";
 import type { ReactNode } from "react";
 import { label } from "../lib/text";
-import type { CommentInputs, Config, PostInputs, Workflow } from "../lib/types";
+import type { CommentInputs, Config, Pause, PostInputs, ResearchInputs, Workflow } from "../lib/types";
 
 export interface Forms {
   post: PostInputs;
   comment: CommentInputs;
-  pause: boolean;
+  pause: Pause;
 }
 
+const RESEARCH: ResearchInputs = { focus: "", avoid: "", max_age: "year", several_sources: true };
+
 export const EMPTY_FORMS: Forms = {
-  post: { topic: "", format_type: "short_post", my_thoughts: "", rewrite: true },
-  comment: { article_text: "", article_url: "", stance: "add_value", word_count: 80, my_thoughts: "" },
-  pause: false,
+  post: { topic: "", format_type: "short_post", my_thoughts: "", rewrite: true, ...RESEARCH },
+  comment: { article_text: "", article_url: "", stance: "add_value", word_count: 80, my_thoughts: "", ...RESEARCH },
+  pause: "research",
 };
 
 const FORMAT_HINT: Record<string, string> = {
@@ -21,6 +23,11 @@ const FORMAT_HINT: Record<string, string> = {
   celebration: "100–200 words",
   reaction: "150–250 words",
 };
+
+const AGE_NAME: Record<string, string> = {
+  month: "1 month", half_year: "6 months", year: "12 months", any: "Any time",
+};
+const PAUSE_NAME: Record<Pause, string> = { research: "After research", all: "After every agent", never: "Never" };
 
 function Field({ name, children }: { name: string; children: ReactNode }) {
   return (
@@ -61,6 +68,34 @@ export function RequestCard({ workflow, config, forms, setForms, locked, onRun }
   const setComment = (patch: Partial<CommentInputs>) =>
     setForms((f) => ({ ...f, comment: { ...f.comment, ...patch } }));
 
+  const research: ResearchInputs = forms[workflow];
+  const setResearch = workflow === "post" ? setPost : setComment;
+
+  const steering = (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        <Field name="Focus on (optional)">
+          <input className="field" value={research.focus} placeholder="voice agents" onChange={(e) => setResearch({ focus: e.target.value })} />
+        </Field>
+        <Field name="Leave out (optional)">
+          <input className="field" value={research.avoid} placeholder="general GenAI" onChange={(e) => setResearch({ avoid: e.target.value })} />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Field name="Sources from last">
+          <select className="field" value={research.max_age} onChange={(e) => setResearch({ max_age: e.target.value })}>
+            {config.maxAges.map((age) => <option key={age} value={age}>{AGE_NAME[age] ?? label(age)}</option>)}
+          </select>
+        </Field>
+        <Field name="Pause for review">
+          <select className="field" value={forms.pause} onChange={(e) => setForms((f) => ({ ...f, pause: e.target.value as Pause }))}>
+            {Object.entries(PAUSE_NAME).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          </select>
+        </Field>
+      </div>
+    </>
+  );
+
   return (
     <form
       className="card flex h-full flex-col"
@@ -76,12 +111,12 @@ export function RequestCard({ workflow, config, forms, setForms, locked, onRun }
         {workflow === "post" ? "Your request" : "Article to reply to"}
       </h2>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3.5 py-3">
         {workflow === "post" ? (
           <>
             <Field name="Topic">
               <textarea
-                className="field h-24 resize-none"
+                className="field h-16 resize-none"
                 required
                 value={post.topic}
                 onChange={(e) => setPost({ topic: e.target.value })}
@@ -97,9 +132,10 @@ export function RequestCard({ workflow, config, forms, setForms, locked, onRun }
                 ))}
               </select>
             </Field>
+            {steering}
             <Field name="Your own thoughts (optional)">
               <textarea
-                className="field h-20 resize-none"
+                className="field h-14 resize-none"
                 value={post.my_thoughts}
                 onChange={(e) => setPost({ my_thoughts: e.target.value })}
                 placeholder="Bullets or free text. The Writer builds the post around them."
@@ -110,7 +146,7 @@ export function RequestCard({ workflow, config, forms, setForms, locked, onRun }
           <>
             <Field name="Article text">
               <textarea
-                className="field h-20 resize-none"
+                className="field h-14 resize-none"
                 value={comment.article_text}
                 onChange={(e) => setComment({ article_text: e.target.value })}
                 placeholder="Paste the post or article"
@@ -147,9 +183,10 @@ export function RequestCard({ workflow, config, forms, setForms, locked, onRun }
                 />
               </Field>
             </div>
+            {steering}
             <Field name="Your own thoughts (optional)">
               <textarea
-                className="field h-16 resize-none"
+                className="field h-14 resize-none"
                 value={comment.my_thoughts}
                 onChange={(e) => setComment({ my_thoughts: e.target.value })}
                 placeholder="These become the core of the comment."
@@ -158,9 +195,9 @@ export function RequestCard({ workflow, config, forms, setForms, locked, onRun }
           </>
         )}
         <Toggle
-          name="Pause between agents"
-          checked={forms.pause}
-          onChange={(pause) => setForms((f) => ({ ...f, pause }))}
+          name="Use several sources"
+          checked={research.several_sources}
+          onChange={(several_sources) => setResearch({ several_sources })}
         />
         {workflow === "post" && (
           <Toggle name="Rewrite if score is low" checked={post.rewrite} onChange={(rewrite) => setPost({ rewrite })} />

@@ -19,7 +19,7 @@ MODULE_NAME = "notebook_pipeline"
 
 REQUIRED = (
     "researcher", "analyst", "writer", "reader", "commenter",
-    "LinkedInOutput", "CommentOutput", "VALID_STANCES", "Runner",
+    "LinkedInOutput", "CommentOutput", "VALID_STANCES", "Runner", "ResearchSettings",
     "manager_run", "humanize_post", "polish_post", "comment_run",
     "_tavily_search_impl", "_tavily_extract",
     "post_to_text", "export_to_md", "export_post_text", "export_comment_md",

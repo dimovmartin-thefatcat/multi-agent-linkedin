@@ -1,6 +1,6 @@
-import { ArrowRight, Square, X } from "lucide-react";
+import { ArrowRight, RotateCcw, Square, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { errorText } from "../lib/api";
+import { errorText, type Review } from "../lib/api";
 import type { RunState, Step } from "../lib/run";
 import { label, outputFields, previewJson, sources } from "../lib/text";
 import type { AgentInfo, AgentName, Output } from "../lib/types";
@@ -40,9 +40,10 @@ export function OutputView({ output }: { output: Output }) {
 
 function ReviewForm({ step, onContinue, onStop }: {
   step: Step;
-  onContinue: (output?: Output) => Promise<void>;
+  onContinue: (review: Review) => Promise<void>;
   onStop: () => Promise<void>;
 }) {
+  const [directions, setDirections] = useState("");
   const original = step.output!;
   const toText = (v: string | string[]) => (Array.isArray(v) ? v.join("\n") : v);
   const [draft, setDraft] = useState(() =>
@@ -62,11 +63,11 @@ function ReviewForm({ step, onContinue, onStop }: {
     }
   }
 
-  function submit() {
-    if (!changed) return onContinue();
+  function edits(): Output | undefined {
+    if (!changed) return undefined;
     const edited = Object.fromEntries(Object.entries(draft).map(([k, v]) =>
       [k, Array.isArray(original[k]) ? v.split("\n").map((line) => line.trim()).filter(Boolean) : v]));
-    return onContinue({ ...original, ...edited });
+    return { ...original, ...edited };
   }
 
   return (
@@ -74,7 +75,7 @@ function ReviewForm({ step, onContinue, onStop }: {
       className="rounded-xl border border-warn/60 p-3.5"
       onSubmit={(e) => {
         e.preventDefault();
-        act(submit);
+        act(() => onContinue({ output: edits() }));
       }}
     >
       <p className="mb-3 text-[13px]">
@@ -105,6 +106,29 @@ function ReviewForm({ step, onContinue, onStop }: {
           <Square size={12} aria-hidden /> Stop run
         </button>
       </div>
+      <div className="mt-4 border-t border-line pt-3.5">
+        <label className="block">
+          <span className="mb-1 block text-[13px] font-medium">Not what you wanted?</span>
+          <span className="mb-2 block text-xs leading-relaxed text-dim">
+            Say what should change and the {step.agent} does it again{step.agent === "Researcher" && " with new searches"}. The agents after it follow
+            your directions too.
+          </span>
+          <textarea
+            className="field field-sizing-content max-h-60 min-h-16 resize-y leading-relaxed"
+            value={directions}
+            onChange={(e) => setDirections(e.target.value)}
+            placeholder={step.agent === "Researcher" ? "Only Conversational AI in customer service. Drop the 2023 survey." : "Shorter, and less about technology."}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn mt-2 w-full"
+          disabled={busy || !directions.trim()}
+          onClick={() => act(() => onContinue({ output: edits(), directions }))}
+        >
+          <RotateCcw size={14} aria-hidden /> Send back to {step.agent}
+        </button>
+      </div>
     </form>
   );
 }
@@ -113,7 +137,7 @@ function AgentDetails({ name, run, info, onContinue, onStop }: {
   name: AgentName;
   run: RunState;
   info?: AgentInfo;
-  onContinue: (step: number, output?: Output) => Promise<void>;
+  onContinue: (step: number, review: Review) => Promise<void>;
   onStop: () => Promise<void>;
 }) {
   const steps = run.steps.filter((s) => s.agent === name);
@@ -124,8 +148,8 @@ function AgentDetails({ name, run, info, onContinue, onStop }: {
   return (
     <>
       {steps.length > 1 && (
-        <div className="mb-3 flex gap-1.5">
-          {steps.map((s) => (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {steps.map((s, i) => (
             <button
               key={s.step}
               type="button"
@@ -133,14 +157,19 @@ function AgentDetails({ name, run, info, onContinue, onStop }: {
               onClick={() => setPicked(s.step)}
               className="btn px-2.5 py-1 text-xs aria-pressed:border-cyan aria-pressed:text-cyan"
             >
-              {s.rewrite ? "Rewrite" : "First draft"}
+              {s.rewrite ? "Rewrite" : `Version ${i + 1}`}
             </button>
           ))}
         </div>
       )}
 
       {step?.status === "review" && (
-        <ReviewForm key={step.step} step={step} onContinue={(o) => onContinue(step.step, o)} onStop={onStop} />
+        <ReviewForm key={step.step} step={step} onContinue={(review) => onContinue(step.step, review)} onStop={onStop} />
+      )}
+      {step?.sentBack && (
+        <p className="mb-2 rounded-lg border border-warn/50 px-3 py-2 text-[13px]">
+          <span className="text-warn">You sent this version back:</span> {step.sentBack}
+        </p>
       )}
       {step && step.status !== "review" && (
         <Section title={step.edited ? "Output (edited by you)" : "Output"}>
@@ -159,7 +188,7 @@ function AgentDetails({ name, run, info, onContinue, onStop }: {
                 <p className="font-mono text-xs text-cyan">{tool.query}</p>
                 {sources(tool.output ?? "").map((s, i) => (
                   <a key={i} href={s.url} target="_blank" rel="noreferrer" className="mt-1 block truncate text-xs underline decoration-line underline-offset-2 hover:text-cyan">
-                    {s.title}
+                    {s.title} ({s.date})
                   </a>
                 ))}
                 {tool.output && (
@@ -227,7 +256,7 @@ export function Drawer({ name, run, info, onClose, ...actions }: {
   run: RunState;
   info?: AgentInfo;
   onClose: () => void;
-  onContinue: (step: number, output?: Output) => Promise<void>;
+  onContinue: (step: number, review: Review) => Promise<void>;
   onStop: () => Promise<void>;
 }) {
   const title = useId();

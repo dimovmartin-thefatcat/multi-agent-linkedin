@@ -72,7 +72,9 @@ A local web app that runs both pipelines and shows each agent working, its searc
 Or double-click `run_dashboard.bat`, which does the same and opens the browser. Closing its window stops the dashboard.
 
 - Click an agent to see its input, output, searches and instructions.
-- Turn on **Pause between agents** to read or edit each output before the next agent gets it.
+- Runs pause after the research by default. Edit the findings, or say what should change and **send it back**: the agent does its step again and the later agents follow your directions too. **Pause for review** can also stop after every agent, or never.
+- **Focus on**, **Leave out**, **Sources from last** and **Use several sources** steer the research before you start.
+- **Change direction** on a finished post or comment redoes it, starting from the research or only the writing.
 - **Usage** shows tokens and estimated cost per agent and in total, for one run or all runs since the start.
 - Run history lasts until the server stops. Saved files go to `outputs/` (demo: `outputs/demo/`).
 

@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import type {
-  AgentName, Check, CommentInputs, Output, PostInputs, Result, RunEvent, RunStatus, UsageEntry, Workflow,
+  AgentName, Check, CommentInputs, Output, Pause, PostInputs, Result, RunEvent, RunStatus, UsageEntry, Workflow,
 } from "./types";
 
 export interface ToolCall {
@@ -18,6 +18,9 @@ export interface Step {
   raw: string; // streamed JSON so far
   output?: Output;
   edited?: boolean;
+  redo: boolean; // a new version after the previous one was sent back
+  reused: boolean; // taken from the run being redone
+  sentBack?: string; // the directions it was sent back with
   tools: ToolCall[];
   startedAt: number;
   duration?: number;
@@ -40,7 +43,7 @@ export interface RunState {
   workflow?: Workflow;
   inputs?: PostInputs | CommentInputs;
   status: RunStatus | "idle";
-  pause: boolean;
+  pause: Pause;
   steps: Step[];
   checks: Check[];
   article?: { url: string; ok: boolean };
@@ -54,7 +57,7 @@ export interface RunState {
 }
 
 export const IDLE: RunState = {
-  lastSeq: 0, status: "idle", pause: false, steps: [], checks: [], log: [], packets: [], travelUntil: 0,
+  lastSeq: 0, status: "idle", pause: "research", steps: [], checks: [], log: [], packets: [], travelUntil: 0,
 };
 
 export const PACKET_MS = 700;
@@ -97,7 +100,7 @@ export function reduce(state: RunState, event: RunEvent | "reset"): RunState {
           ...s, workflow: event.workflow, inputs: event.inputs, pause: event.pause,
           status: "running", startedAt: event.ts,
         }, event, "request", true),
-        event, "Run started",
+        event, event.directions.length ? `Redo started: ${event.directions.at(-1)}` : "Run started",
       );
     case "article_fetched":
       return note({ ...s, article: { url: event.url, ok: event.ok } }, event,
@@ -106,12 +109,13 @@ export function reduce(state: RunState, event: RunEvent | "reset"): RunState {
       const next: RunState = {
         ...s,
         steps: [...s.steps, {
-          step: event.step, agent: event.agent, rewrite: event.rewrite, status: "working",
+          step: event.step, agent: event.agent, rewrite: event.rewrite, redo: event.redo, reused: event.reused, status: "working",
           input: event.input, raw: "", tools: [], startedAt: event.ts,
         }],
       };
+      if (event.reused) return note(next, event, `${event.agent} output reused from the earlier run`);
       return note(send(next, event, event.rewrite ? "rewrite" : event.agent), event,
-        event.rewrite ? "Writer is revising the draft" : `${event.agent} started`);
+        event.redo ? `${event.agent} is redoing its work` : event.rewrite ? "Writer is revising the draft" : `${event.agent} started`);
     }
     case "agent_delta":
       return patchStep(s, event.step, (x) => ({ raw: x.raw + event.text }));
@@ -126,25 +130,23 @@ export function reduce(state: RunState, event: RunEvent | "reset"): RunState {
       return patchStep(s, event.step, (x) => ({
         tools: x.tools.map((t) => (t.id === event.call_id ? { ...t, output: event.output } : t)),
       }));
-    case "agent_completed":
-      return note(
-        send(
-          patchStep(s, event.step, () => ({
-            status: "done", output: event.output, duration: event.duration, usage: event.usage,
-          })),
-          event, event.agent, true,
-        ),
-        event, `${event.agent} finished in ${event.duration}s`, "ok",
-      );
+    case "agent_completed": {
+      const next = patchStep(s, event.step, () => ({
+        status: "done", output: event.output, duration: event.duration, usage: event.usage ?? undefined,
+      }));
+      if (!event.usage) return next; // reused, so nothing to hand over or announce
+      return note(send(next, event, event.agent, true), event, `${event.agent} finished in ${event.duration}s`, "ok");
+    }
     case "awaiting_review":
       return note(patchStep({ ...s, status: "paused" }, event.step, () => ({ status: "review" })),
         event, `Waiting for your review of ${event.agent}`, "warn");
     case "review_done":
       return note(
         patchStep({ ...s, status: "running" }, event.step, () => ({
-          status: "done", output: event.output, edited: event.edited,
+          status: "done", output: event.output, edited: event.edited, sentBack: event.directions || undefined,
         })),
-        event, event.edited ? `You edited the ${event.agent} output` : `You approved the ${event.agent} output`, "ok",
+        event, event.directions ? `You sent back the ${event.agent} output: ${event.directions}`
+          : event.edited ? `You edited the ${event.agent} output` : `You approved the ${event.agent} output`, "ok",
       );
     case "humanizer_result":
       return note(send({ ...s, checks: [...s.checks, event.check] }, event, "Humanizer"), event,

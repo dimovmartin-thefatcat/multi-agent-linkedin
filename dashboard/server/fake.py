@@ -67,9 +67,9 @@ COMMENT = {
     "points_referenced": BRIEF["quotable_points"],
 }
 SEARCH = (
-    "Title: Demo source: State of agent operations\nURL: https://example.com/agent-ops\n"
+    "Title: Demo source: State of agent operations\nURL: https://example.com/agent-ops\nPublished: Tue, 10 Nov 2026 09:00:00 GMT\n"
     "Content: Sample search result used in demo mode.\n\n"
-    "Title: Demo source: Why hand-offs fail\nURL: https://example.com/hand-offs\n"
+    "Title: Demo source: Why hand-offs fail\nURL: https://example.com/hand-offs\nPublished: unknown\n"
     "Content: Another sample result used in demo mode."
 )
 ARTICLE = "Demo article. Model accuracy changes with tone, so evaluation should test tone robustness."
@@ -84,7 +84,14 @@ class FakeModel(Model):
         self.name, self.rewrite, self.speed = agent_name, rewrite, speed
         self.topic = inputs.get("topic", "") + inputs.get("article_text", "")
 
-    def _output(self) -> dict:
+    def _output(self, redo: bool) -> dict:
+        output = dict(self._scripted())
+        if redo:  # make a redone version recognisable
+            field = {"Writer": "opening", "Commenter": "comment", "Reader": "tone"}.get(self.name, "summary")
+            output[field] = f"{output[field]}\nDemo: redone with your directions."
+        return output
+
+    def _scripted(self) -> dict:
         if self.name == "Writer":
             if not self.rewrite:
                 return DRAFT
@@ -112,7 +119,7 @@ class FakeModel(Model):
                 for query in ("multi-agent hand-off failures", "AI agent observability survey")
             ]
         else:
-            text = json.dumps(self._output(), ensure_ascii=False)
+            text = json.dumps(self._output("This is a redo" in str(input)), ensure_ascii=False)
             item_id = f"msg_{uuid.uuid4().hex}"
             for start in range(0, len(text), 14):
                 yield ResponseTextDeltaEvent(
@@ -141,7 +148,7 @@ class FakeModel(Model):
 def install_fake(module, speed: float = 1.0):
     """Replace the notebook's network calls. Call before instrumented.install(). Returns a model factory."""
 
-    def search(query, max_results=2):
+    def search(query, max_results=2, start_date=None):
         time.sleep(1.0 * speed)
         return SEARCH
 

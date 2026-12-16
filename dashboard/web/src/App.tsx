@@ -6,9 +6,9 @@ import { EMPTY_FORMS, RequestCard, type Forms } from "./components/RequestCard";
 import { ResultDialog } from "./components/ResultDialog";
 import { UsageView } from "./components/UsageView";
 import { AgentsView, RunsView } from "./components/Views";
-import { api, errorText } from "./lib/api";
+import { api, errorText, type Review, type StartAt } from "./lib/api";
 import { isActive, useRun } from "./lib/run";
-import type { AgentName, Config, Output, RunSummary, Workflow } from "./lib/types";
+import type { AgentName, Config, RunSummary, Workflow } from "./lib/types";
 
 type View = Workflow | "agents" | "runs" | "usage";
 
@@ -41,7 +41,7 @@ export function App() {
   const [forms, setForms] = useState<Forms>(EMPTY_FORMS);
   const [ids, setIds] = useState<Record<Workflow, string | null>>({ post: null, comment: null });
   const [drawer, setDrawer] = useState<AgentName | "Humanizer" | null>(null);
-  const [showResult, setShowResult] = useState(false);
+  const [dialog, setDialog] = useState<"result" | "redo" | null>(null);
   const [starting, setStarting] = useState(false);
   const navigated = useRef(false);
 
@@ -52,7 +52,7 @@ export function App() {
 
   const openRun = useCallback((run: RunSummary) => {
     setIds((i) => ({ ...i, [run.workflow]: run.id }));
-    setForms((f) => ({ ...f, [run.workflow]: run.inputs, pause: run.pause }));
+    setForms((f) => ({ ...f, [run.workflow]: { ...f[run.workflow], ...run.inputs }, pause: run.pause }));
     setView(run.workflow);
     setDrawer(null);
   }, []);
@@ -91,9 +91,16 @@ export function App() {
     if (activeWorkflow) await api.stop(ids[activeWorkflow]!);
   }
 
-  async function resume(step: number, output?: Output) {
-    await api.resume(runId!, step, output);
+  async function resume(step: number, review: Review) {
+    await api.resume(runId!, step, review);
     setDrawer(null);
+  }
+
+  async function redo(startAt: StartAt, directions: string) {
+    const created = await api.redo(runId!, startAt, directions, forms.pause);
+    setDialog(null);
+    setDrawer(null);
+    setIds((i) => ({ ...i, [created.workflow]: created.id }));
   }
 
   const locked = activeWorkflow
@@ -154,7 +161,8 @@ export function App() {
               workflow={workflow}
               run={run}
               onAgent={setDrawer}
-              onResult={() => setShowResult(true)}
+              onResult={() => setDialog("result")}
+              onRedo={() => setDialog("redo")}
               onReview={() => waiting && setDrawer(waiting.agent)}
               request={
                 <RequestCard
@@ -185,8 +193,13 @@ export function App() {
           onStop={stop}
         />
       )}
-      {showResult && workflow && runId && run?.result && (
-        <ResultDialog runId={runId} workflow={workflow} result={run.result} onClose={() => setShowResult(false)} />
+      {dialog && workflow && runId && run?.result && (
+        <ResultDialog runId={runId} workflow={workflow} result={run.result}
+          startRedo={dialog === "redo"}
+          locked={locked}
+          onRedo={redo}
+          onClose={() => setDialog(null)}
+        />
       )}
     </div>
   );

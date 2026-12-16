@@ -1,4 +1,10 @@
-import type { CommentInputs, Config, Output, PostInputs, RunSummary, Workflow } from "./types";
+import type { CommentInputs, Config, Output, Pause, PostInputs, RunSummary, Workflow } from "./types";
+
+export interface Review {
+  output?: Output;
+  directions?: string;
+}
+export type StartAt = "research" | "writing";
 
 async function request<T>(path: string, body?: unknown): Promise<T> {
   let response: Response;
@@ -19,10 +25,13 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
 export const api = {
   config: () => request<Config>("/config"),
   runs: () => request<RunSummary[]>("/runs"),
-  start: (workflow: Workflow, inputs: PostInputs | CommentInputs, pause: boolean) =>
+  start: (workflow: Workflow, inputs: PostInputs | CommentInputs, pause: Pause) =>
     request<RunSummary>("/runs", { workflow, inputs, pause }),
-  resume: (id: string, step: number, output?: Output) =>
-    request<RunSummary>(`/runs/${id}/resume`, { step, output: output ?? null }),
+  /** Continue a paused run. With directions, the agent redoes its step instead. */
+  resume: (id: string, step: number, review: Review) =>
+    request<RunSummary>(`/runs/${id}/resume`, { step, output: review.output ?? null, directions: review.directions ?? null }),
+  redo: (id: string, startAt: StartAt, directions: string, pause: Pause) =>
+    request<RunSummary>(`/runs/${id}/redo`, { start_at: startAt, directions, pause }),
   stop: (id: string) => request<RunSummary>(`/runs/${id}/stop`, {}),
   exportRun: (id: string, kind: "md" | "txt") => request<{ path: string }>(`/runs/${id}/export`, { kind }),
 };

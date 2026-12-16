@@ -20,7 +20,7 @@ from starlette.staticfiles import StaticFiles
 from . import instrumented
 from .notebook_loader import load_notebook
 from .pricing import PRICES_CHECKED
-from .runs import FORMATS, MAX_WORDS, MIN_WORDS, TERMINAL, Conflict, InputError, RunManager
+from .runs import FORMATS, MAX_AGES, MAX_WORDS, MIN_WORDS, TERMINAL, Conflict, InputError, RunManager
 
 DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 AGENTS = ("researcher", "analyst", "writer", "reader", "commenter")
@@ -56,6 +56,7 @@ async def config(request: Request):
     return JSONResponse({
         "demo": request.app.state.demo,
         "formats": list(FORMATS),
+        "maxAges": list(MAX_AGES),
         "stances": sorted(nb.VALID_STANCES),
         "minWords": MIN_WORDS,
         "maxWords": MAX_WORDS,
@@ -71,7 +72,7 @@ async def start_run(request: Request):
     inputs = body.get("inputs")
     if not isinstance(inputs, dict):
         raise InputError("inputs must be an object.")
-    run = request.app.state.manager.start(body.get("workflow"), inputs, bool(body.get("pause")))
+    run = request.app.state.manager.start(body.get("workflow"), inputs, body.get("pause", "research"))
     return JSONResponse(run.summary(), status_code=201)
 
 
@@ -104,10 +105,24 @@ async def run_events(request: Request):
     return EventSourceResponse(stream())
 
 
+def _directions(body: dict) -> str:
+    text = body.get("directions")
+    if not isinstance(text, str) or not text.strip():
+        raise InputError("Write what should change before sending it back.")
+    return text.strip()
+
+
 async def resume_run(request: Request):
     run, body = _run(request), await _json(request)
-    run.resume(body.get("step"), body.get("output"))
+    directions = _directions(body) if body.get("directions") is not None else ""
+    run.resume(body.get("step"), body.get("output"), directions)
     return JSONResponse(run.summary())
+
+
+async def redo_run(request: Request):
+    run, body = _run(request), await _json(request)
+    new = request.app.state.manager.redo(run, body.get("start_at"), _directions(body), body.get("pause", "research"))
+    return JSONResponse(new.summary(), status_code=201)
 
 
 async def stop_run(request: Request):
@@ -143,6 +158,7 @@ def create_app(manager: RunManager, demo: bool = False) -> Starlette:
         Route("/api/runs", start_run, methods=["POST"]),
         Route("/api/runs/{id}/events", run_events),
         Route("/api/runs/{id}/resume", resume_run, methods=["POST"]),
+        Route("/api/runs/{id}/redo", redo_run, methods=["POST"]),
         Route("/api/runs/{id}/stop", stop_run, methods=["POST"]),
         Route("/api/runs/{id}/export", export_run, methods=["POST"]),
     ]
