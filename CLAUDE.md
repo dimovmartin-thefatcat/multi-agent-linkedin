@@ -129,6 +129,7 @@ If PowerShell blocks the script, use `powershell -ExecutionPolicy Bypass -File .
 
 - Click an agent to see its input, output, searches and instructions.
 - Turn on **Pause between agents** to read or edit each output before the next agent gets it.
+- **Usage** shows tokens and estimated cost per agent and in total, for one run or all runs since the start.
 - Run history lasts until the server stops. Saved files go to `outputs/` (demo: `outputs/demo/`).
 
 ### How it works (for changes)
@@ -138,6 +139,7 @@ If PowerShell blocks the script, use `powershell -ExecutionPolicy Bypass -File .
 - An output edited during a pause also replaces the last assistant message in the `SQLiteSession`. Otherwise later agents would still see the original.
 - `runs.py` allows one active run at a time. `app.py` listens on 127.0.0.1 only and accepts only JSON POSTs, so other websites can't start paid runs.
 - `dashboard/web/` is React + TypeScript + Vite + Tailwind. `src/lib/run.ts` turns the event stream into UI state; node positions and connector paths are in `src/components/Canvas.tsx`.
+- Model prices are in `dashboard/server/pricing.py`. Add a row when the notebook's model changes; a model without a price shows "No price" instead of a cost.
 - Tests (no API calls): `venv\Scripts\python.exe -m unittest discover -s dashboard/server/tests -t .`
 - Frontend dev server: start the dashboard, then `npm --prefix dashboard/web run dev`.
 

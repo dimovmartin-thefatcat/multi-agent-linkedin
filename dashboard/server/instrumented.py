@@ -97,13 +97,15 @@ class InstrumentedRunner:
         except asyncio.CancelledError:
             result.cancel()
             raise
+        finally:
+            # Also when the agent fails or is stopped: its finished requests were still billed
+            used = run.record_usage(agent, result.context_wrapper.usage)
         flush()
 
         output = result.final_output
-        usage = result.context_wrapper.usage
         run.emit("agent_completed", step=step, agent=agent.name, output=_plain(output),
                  duration=round(time.monotonic() - started, 1),
-                 tokens={"input": usage.input_tokens, "output": usage.output_tokens})
+                 usage=used)
 
         if run.pause:
             edited = await run.wait_for_review(step, agent, output)

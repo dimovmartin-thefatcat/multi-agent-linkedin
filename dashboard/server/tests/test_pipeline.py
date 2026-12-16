@@ -14,6 +14,7 @@ from unittest import mock
 
 from dashboard.server import instrumented
 from dashboard.server.fake import install_fake
+from dashboard.server.pricing import cost
 from dashboard.server.notebook_loader import REQUIRED, NotebookError, load_notebook
 from dashboard.server.runs import TERMINAL, Conflict, InputError, RunManager
 
@@ -51,6 +52,17 @@ class LoaderTest(unittest.TestCase):
                 load_notebook(path)
 
 
+class PricingTest(unittest.TestCase):
+    def test_cached_and_written_tokens_use_their_own_rates(self):
+        tokens = {"input": 1_000_000, "cached": 400_000, "written": 200_000, "output": 100_000}
+        result = cost("gpt-6.1-terra", tokens)
+        self.assertAlmostEqual(result["input"], 0.4 * 1.00 + 0.4 * 0.05 + 0.2 * 1.25)
+        self.assertAlmostEqual(result["output"], 0.5)
+
+    def test_unknown_model_has_no_cost(self):
+        self.assertIsNone(cost("some-new-model", {"input": 1, "cached": 0, "written": 0, "output": 1}))
+
+
 class PipelineTest(unittest.TestCase):
     def setUp(self):
         self.module = load_notebook()
@@ -85,6 +97,17 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual([e["seq"] for e in run.events], list(range(1, len(run.events) + 1)))
         self.assertTrue(run.events[-1]["result"]["check"]["rewritten"])
         json.dumps(run.events)
+
+    def test_usage_per_agent_call(self):
+        usage = self.finish("post", POST).summary()["usage"]
+        self.assertEqual([u["agent"] for u in usage], ["Researcher", "Analyst", "Writer", "Writer"])
+        self.assertEqual(usage[0]["tokens"]["input"], 2 * 4200)  # two requests: search, then answer
+        self.assertTrue(all(u["cost"]["output"] > 0 for u in usage))
+
+    def test_usage_is_kept_when_a_run_fails(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            run = self.finish("post", {**POST, "topic": "x [fail]"}, status="failed")
+        self.assertEqual([u["agent"] for u in run.usage], ["Researcher"])
 
     def test_rewrite_rejected_and_rewrite_off(self):
         check = self.finish("post", {**POST, "topic": "x [worse]"}).events[-1]["result"]["check"]

@@ -5,6 +5,7 @@ import {
 import { useEffect, useRef } from "react";
 import { elapsed, clock, host, label, outputText, previewJson, sources, words } from "../lib/text";
 import { isActive, useNow, type RunState, type Step, type Tone } from "../lib/run";
+import { compact, costText, tokensOf, total } from "../lib/usage";
 import type { AgentName, Check as CheckResult, Workflow } from "../lib/types";
 
 export const AGENTS: Record<AgentName, { icon: LucideIcon; job: string }> = {
@@ -56,6 +57,7 @@ export function AgentCard({ name, order, run, onOpen }: {
   const now = useNow(step?.status === "working");
   const text = step ? activity(step) : job;
   const working = step?.status === "working";
+  const used = step?.usage && total([step.usage]);
 
   useEffect(() => {
     // Follow streaming text; show finished output from the top
@@ -89,7 +91,8 @@ export function AgentCard({ name, order, run, onOpen }: {
         {step && (
           <span className="mt-2 flex gap-3 font-mono text-[11px] text-dim">
             <span>{step.duration !== undefined ? `${step.duration}s` : elapsed(now - step.startedAt)}</span>
-            {step.tokens && <span>{(step.tokens.input + step.tokens.output).toLocaleString("en-US")} tokens</span>}
+            {used && <span>{compact(tokensOf(used))} tok</span>}
+            {used && <span>{costText(used)}</span>}
             {step.edited && <span className="text-warn">edited</span>}
           </span>
         )}
@@ -114,6 +117,7 @@ function RobotIcon() {
 export function Hub({ workflow, run, onReview }: { workflow: Workflow; run: RunState; onReview: () => void }) {
   const active = isActive(run);
   const now = useNow(active);
+  const used = total(run.steps.flatMap((s) => s.usage ?? []));
   const current = run.steps.findLast((s) => s.status === "working" || s.status === "review");
   const segments: (Step["status"] | undefined)[] = PIPELINE[workflow].map((name) => run.steps.find((s) => s.agent === name)?.status);
   if (workflow === "post") segments.push(run.checks.length ? "done" : undefined); // the Humanizer
@@ -138,6 +142,9 @@ export function Hub({ workflow, run, onReview }: { workflow: Workflow; run: RunS
       </p>
       {run.startedAt && (
         <p className="mt-0.5 font-mono text-xs text-dim">{elapsed((run.endedAt ?? now) - run.startedAt)}</p>
+      )}
+      {used.calls > 0 && (
+        <p className="mt-0.5 font-mono text-[11px] text-dim">{compact(tokensOf(used))} tok {costText(used)}</p>
       )}
       {run.status === "paused" ? (
         <button type="button" className="btn mt-2 border-warn px-2.5 py-1 text-xs text-warn" onClick={onReview}>

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, errorText } from "../lib/api";
 import { clock, label } from "../lib/text";
 import type { Config, RunStatus, RunSummary } from "../lib/types";
+import { costText, total } from "../lib/usage";
 import { AGENTS } from "./Nodes";
 
 const statusColor: Record<RunStatus, string> = {
@@ -73,6 +74,7 @@ export function RunsView({ onOpen }: { onOpen: (run: RunSummary) => void }) {
                     {"topic" in run.inputs ? label(run.inputs.format_type) : `Comment, ${label(run.inputs.stance).toLowerCase()}`}
                   </span>
                 </span>
+                {run.usage.length > 0 && <span className="font-mono text-xs text-dim">{costText(total(run.usage))}</span>}
                 <span className={`text-xs ${statusColor[run.status]}`}>{label(run.status)}</span>
               </button>
             </li>

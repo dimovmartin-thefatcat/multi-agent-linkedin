@@ -19,6 +19,7 @@ from starlette.staticfiles import StaticFiles
 
 from . import instrumented
 from .notebook_loader import load_notebook
+from .pricing import PRICES_CHECKED
 from .runs import FORMATS, MAX_WORDS, MIN_WORDS, TERMINAL, Conflict, InputError, RunManager
 
 DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
@@ -58,6 +59,7 @@ async def config(request: Request):
         "stances": sorted(nb.VALID_STANCES),
         "minWords": MIN_WORDS,
         "maxWords": MAX_WORDS,
+        "pricesChecked": PRICES_CHECKED,
         "agents": [{"name": a.name, "model": str(a.model), "instructions": a.instructions,
                     "tools": [t.name for t in a.tools], "output": list(a.output_type.model_fields)}
                    for a in agents],

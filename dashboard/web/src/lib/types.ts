@@ -37,6 +37,13 @@ export interface Result {
   check?: Check;
 }
 
+export interface UsageEntry {
+  agent: AgentName;
+  model: string;
+  tokens: { input: number; output: number; cached: number; written: number };
+  cost: { input: number; output: number } | null; // USD; null when the model's price isn't known
+}
+
 export interface RunSummary {
   id: string;
   workflow: Workflow;
@@ -44,6 +51,7 @@ export interface RunSummary {
   created: number;
   inputs: PostInputs | CommentInputs;
   pause: boolean;
+  usage: UsageEntry[];
 }
 
 export interface AgentInfo {
@@ -60,6 +68,7 @@ export interface Config {
   stances: string[];
   minWords: number;
   maxWords: number;
+  pricesChecked: string;
   agents: AgentInfo[];
 }
 
@@ -83,7 +92,7 @@ export type RunEvent =
       type: "agent_completed";
       output: Output;
       duration: number;
-      tokens: { input: number; output: number };
+      usage: UsageEntry;
     })
   | (StepBase & { type: "awaiting_review"; output: Output })
   | (StepBase & { type: "review_done"; output: Output; edited: boolean })

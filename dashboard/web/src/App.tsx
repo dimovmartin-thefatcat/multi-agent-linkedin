@@ -1,23 +1,27 @@
-import { Bot, FileText, History, MessageSquareText, Square, X, type LucideIcon } from "lucide-react";
+import { Bot, ChartColumn, FileText, History, MessageSquareText, Square, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Canvas } from "./components/Canvas";
 import { Drawer } from "./components/Drawer";
 import { EMPTY_FORMS, RequestCard, type Forms } from "./components/RequestCard";
 import { ResultDialog } from "./components/ResultDialog";
+import { UsageView } from "./components/UsageView";
 import { AgentsView, RunsView } from "./components/Views";
 import { api, errorText } from "./lib/api";
 import { isActive, useRun } from "./lib/run";
 import type { AgentName, Config, Output, RunSummary, Workflow } from "./lib/types";
 
-type View = Workflow | "agents" | "runs";
+type View = Workflow | "agents" | "runs" | "usage";
 
 const NAV: { view: View; name: string; icon: LucideIcon }[] = [
   { view: "post", name: "Post", icon: FileText },
   { view: "comment", name: "Comment", icon: MessageSquareText },
   { view: "agents", name: "Agents", icon: Bot },
   { view: "runs", name: "Runs", icon: History },
+  { view: "usage", name: "Usage", icon: ChartColumn },
 ];
-const TITLES: Record<View, string> = { post: "Write a post", comment: "Reply to a post", agents: "Agents", runs: "Runs" };
+const TITLES: Record<View, string> = { post: "Write a post", comment: "Reply to a post", agents: "Agents", runs: "Runs",
+  usage: "Tokens and cost",
+};
 
 function BrandMark() {
   return (
@@ -165,6 +169,7 @@ export function App() {
             />
           )}
           {config && view === "agents" && <AgentsView config={config} />}
+          {config && view === "usage" && <UsageView config={config} active={activeWorkflow !== null} />}
           {view === "runs" && <RunsView onOpen={openRun} />}
         </main>
       </div>

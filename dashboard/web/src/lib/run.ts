@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import type {
-  AgentName, Check, CommentInputs, Output, PostInputs, Result, RunEvent, RunStatus, Workflow,
+  AgentName, Check, CommentInputs, Output, PostInputs, Result, RunEvent, RunStatus, UsageEntry, Workflow,
 } from "./types";
 
 export interface ToolCall {
@@ -21,7 +21,7 @@ export interface Step {
   tools: ToolCall[];
   startedAt: number;
   duration?: number;
-  tokens?: { input: number; output: number };
+  usage?: UsageEntry;
 }
 
 export type Tone = "info" | "ok" | "warn" | "bad";
@@ -130,7 +130,7 @@ export function reduce(state: RunState, event: RunEvent | "reset"): RunState {
       return note(
         send(
           patchStep(s, event.step, () => ({
-            status: "done", output: event.output, duration: event.duration, tokens: event.tokens,
+            status: "done", output: event.output, duration: event.duration, usage: event.usage,
           })),
           event, event.agent, true,
         ),

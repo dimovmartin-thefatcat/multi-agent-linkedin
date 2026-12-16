@@ -16,6 +16,10 @@
   --color-warn: #f2b84b;
   --color-bad: #f47782;
 
+  /* Chart series, validated for colour-blind separation on --color-card */
+  --color-series-1: #3987e5;
+  --color-series-2: #d95926;
+
   --font-sans: "Schibsted Grotesk Variable", "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono Variable", Consolas, monospace;
 

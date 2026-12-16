@@ -74,6 +74,10 @@ SEARCH = (
 )
 ARTICLE = "Demo article. Model accuracy changes with tone, so evaluation should test tone robustness."
 
+# (input, output) tokens per request
+TOKENS = {"Researcher": (4200, 900), "Analyst": (7200, 600), "Writer": (9600, 1400),
+          "Reader": (400, 200), "Commenter": (8000, 300)}
+
 
 class FakeModel(Model):
     def __init__(self, agent_name: str, rewrite: bool, inputs: dict, speed: float):
@@ -119,6 +123,7 @@ class FakeModel(Model):
                 id=item_id, type="message", role="assistant", status="completed",
                 content=[ResponseOutputText(type="output_text", text=text, annotations=[])])]
 
+        tokens_in, tokens_out = TOKENS[self.name]
         for index, item in enumerate(items):
             yield ResponseOutputItemDoneEvent(
                 type="response.output_item.done", item=item, output_index=index, sequence_number=10_000 + index)
@@ -128,8 +133,8 @@ class FakeModel(Model):
                 id=f"resp_{uuid.uuid4().hex}", created_at=0, model="demo", object="response", output=items,
                 parallel_tool_calls=True, tool_choice="auto", tools=[], status="completed",
                 usage=ResponseUsage.model_validate({
-                    "input_tokens": 900, "output_tokens": 240, "total_tokens": 1140,
-                    "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+                    "input_tokens": tokens_in, "output_tokens": tokens_out, "total_tokens": tokens_in + tokens_out,
+                    "input_tokens_details": {"cached_tokens": tokens_in // 4, "cache_write_tokens": 0},
                     "output_tokens_details": {"reasoning_tokens": 0}})))
 
 

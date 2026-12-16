@@ -13,6 +13,7 @@ import uuid
 from pydantic import BaseModel, ValidationError
 
 from .instrumented import current_run, public_check
+from .pricing import cost, token_counts
 
 FORMATS = ("short_post", "long_article", "celebration", "reaction")
 TERMINAL = ("completed", "failed", "stopped")
@@ -71,6 +72,7 @@ class Run:
         self.status = "running"
         self.created = time.time()
         self.events: list[dict] = []
+        self.usage: list[dict] = []
         self.result: BaseModel | None = None
         self.humanizer_passes = 0
         self._model_factory = model_factory
@@ -90,6 +92,13 @@ class Run:
     def next_step(self) -> int:
         self._steps += 1
         return self._steps
+
+    def record_usage(self, agent, usage) -> dict:
+        tokens, model = token_counts(usage), str(agent.model)
+        entry = {"agent": agent.name, "model": model, "tokens": tokens, "cost": cost(model, tokens)}
+        if tokens["input"] or tokens["output"]:
+            self.usage.append(entry)
+        return entry
 
     def model_for(self, agent, rewrite: bool):
         return self._model_factory(agent, rewrite, self.inputs) if self._model_factory else None
@@ -139,7 +148,8 @@ class Run:
 
     def summary(self) -> dict:
         return {"id": self.id, "workflow": self.workflow, "status": self.status,
-                "created": round(self.created * 1000), "inputs": self.inputs, "pause": self.pause}
+                "created": round(self.created * 1000), "inputs": self.inputs, "pause": self.pause,
+                "usage": list(self.usage)}
 
     # -- the run itself --
 

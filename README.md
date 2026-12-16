@@ -73,6 +73,7 @@ If PowerShell blocks the script, use `powershell -ExecutionPolicy Bypass -File .
 
 - Click an agent to see its input, output, searches and instructions.
 - Turn on **Pause between agents** to read or edit each output before the next agent gets it.
+- **Usage** shows tokens and estimated cost per agent and in total, for one run or all runs since the start.
 - Run history lasts until the server stops. Saved files go to `outputs/` (demo: `outputs/demo/`).
 
 ## Key Tool: `tavily_search`
