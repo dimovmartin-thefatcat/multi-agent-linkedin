@@ -35,7 +35,7 @@ user_query + format_type
     Writer    ──── no tools ──────────── LinkedInOutput
 ```
 
-All three agents use `gpt-5-mini`. A shared `SQLiteSession(uuid)` preserves context across the run.
+All three agents use `gpt-6.1-terra`. A shared `SQLiteSession(uuid)` preserves context across the run.
 
 ## Format Types
 
@@ -59,6 +59,21 @@ print(post.hook)
 print(post.body)
 print("  ".join(post.hashtags))
 ```
+
+## Dashboard
+
+A local web app that runs both pipelines and shows each agent working, its searches, and every hand-over. It needs Node.js for the first build.
+
+```powershell
+.\run_dashboard.ps1          # real agents, uses API credits
+.\run_dashboard.ps1 -Demo    # sample data, no API calls
+```
+
+If PowerShell blocks the script, use `powershell -ExecutionPolicy Bypass -File .\run_dashboard.ps1`.
+
+- Click an agent to see its input, output, searches and instructions.
+- Turn on **Pause between agents** to read or edit each output before the next agent gets it.
+- Run history lasts until the server stops. Saved files go to `outputs/` (demo: `outputs/demo/`).
 
 ## Key Tool: `tavily_search`
 

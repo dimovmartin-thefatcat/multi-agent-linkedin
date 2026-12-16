@@ -19,3 +19,7 @@ linkedin-agent-skill/
 # OS
 .DS_Store
 Thumbs.db
+
+# Dashboard
+node_modules/
+dashboard/web/dist/

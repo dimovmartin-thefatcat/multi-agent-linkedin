@@ -1,0 +1,177 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #080d13;
+  --color-side: #0b1119;
+  --color-card: #101820;
+  --color-head: #111b25;
+  --color-well: #0a1016;
+  --color-line: #26323d;
+  --color-dim: #8998a8;
+  --color-ink: #e7eef5;
+  --color-cyan: #2de7f3;
+  --color-blue: #1679d5;
+  --color-ok: #25c77b;
+  --color-violet: #a97bf7;
+  --color-warn: #f2b84b;
+  --color-bad: #f47782;
+
+  --font-sans: "Schibsted Grotesk Variable", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", Consolas, monospace;
+
+  --animate-search: search 0.9s ease-in-out infinite;
+  --animate-caret: caret 1s steps(2) infinite;
+  --animate-enter: enter 0.2s ease-out;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas font-sans text-ink antialiased;
+  }
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-cyan);
+    outline-offset: 2px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
+  dialog::backdrop {
+    background: rgb(4 7 11 / 0.75);
+  }
+}
+
+@layer components {
+  .dots {
+    background-image: radial-gradient(rgb(137 152 168 / 0.13) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+
+  .card {
+    @apply rounded-xl border border-line bg-card;
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .card[data-state="working"],
+  .card[data-state="review"] {
+    --glow: var(--color-cyan);
+    border-color: var(--glow);
+    box-shadow: 0 0 0 1px var(--glow), 0 0 28px -4px color-mix(in srgb, var(--glow) 55%, transparent);
+  }
+  .card[data-state="review"] {
+    --glow: var(--color-warn);
+  }
+  .card[data-state="failed"] {
+    border-color: var(--color-bad);
+  }
+
+  .field {
+    @apply w-full rounded-lg border border-line bg-well px-2.5 py-1.5 text-[13px] text-ink placeholder:text-dim/70;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] font-medium text-ink transition-colors hover:border-dim disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply border-blue bg-blue hover:border-cyan hover:bg-[#1c6fbd];
+  }
+
+  .hub {
+    border: 2px solid var(--color-cyan);
+    background: radial-gradient(circle at 50% 35%, #10323b, #0a151c 75%);
+    box-shadow: 0 0 18px rgb(45 231 243 / 0.35), inset 0 0 28px rgb(45 231 243 / 0.16);
+  }
+  .hub[data-active="true"] {
+    animation: pulse-hub 2s ease-in-out infinite;
+  }
+
+  .edge {
+    fill: none;
+    stroke: var(--color-cyan);
+    stroke-width: 1.75;
+    stroke-dasharray: 5 6;
+    opacity: 0.4;
+    transition: opacity 0.4s;
+  }
+  .edge[data-state="done"] {
+    stroke-dasharray: none;
+    opacity: 0.6;
+  }
+  .edge[data-state="active"] {
+    opacity: 1;
+    filter: drop-shadow(0 0 4px var(--color-cyan));
+    animation: flow 0.7s linear infinite;
+  }
+
+  .packet {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    background: #d9fdff;
+    box-shadow: 0 0 10px 3px var(--color-cyan), 0 0 26px 8px rgb(45 231 243 / 0.45);
+    opacity: 0;
+    animation: travel 0.7s cubic-bezier(0.45, 0.05, 0.4, 1) both;
+  }
+  .packet[data-to-hub="true"] {
+    animation-direction: reverse;
+  }
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -11;
+  }
+}
+@keyframes travel {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  12%,
+  88% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+@keyframes pulse-hub {
+  50% {
+    box-shadow: 0 0 44px rgb(45 231 243 / 0.6), inset 0 0 40px rgb(45 231 243 / 0.28);
+  }
+}
+@keyframes search {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes caret {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .packet {
+    display: none;
+  }
+}

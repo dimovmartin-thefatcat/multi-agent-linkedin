@@ -25,6 +25,8 @@ Loaded via `load_dotenv()` at the top of the notebook.
 | File | Purpose |
 |---|---|
 | `multi_agent_workflows.ipynb` | Main notebook — all agents, pipeline, and tests |
+| `dashboard/` | Local web dashboard: `server/` (Starlette) and `web/` (React) |
+| `run_dashboard.ps1` | Builds and starts the dashboard |
 | `.env` | API keys (gitignored) |
 | `.vscode/settings.json` | Points VS Code to `venv/Scripts/python.exe` |
 | `venv/` | Isolated Python environment |
@@ -46,7 +48,7 @@ user_query + format_type
     Writer    ──── no tools ──────────── LinkedInOutput
 ```
 
-All three agents use `gpt-5-mini`. A shared `SQLiteSession(uuid)` preserves context across the run.
+All three agents use `gpt-6.1-terra`. A shared `SQLiteSession(uuid)` preserves context across the run.
 
 ## Pydantic Models
 
@@ -113,6 +115,31 @@ Both `manager_run` and `comment_run` take `my_thoughts: str = ""` (bullets or fr
 - Rules: 1–3 specific article points, always positive (never criticise), length set by `word_count` (±10%), no hashtags, written in the `voice_profile.md` voice
 - `article_url` is optional. Tavily extract fails on login-walled LinkedIn pages, and then the pasted `article_text` is used
 - `export_comment_md(reply)` saves the comment to `outputs/comment_<stance>_<timestamp>.md`
+
+## Dashboard
+
+A local web app that runs both pipelines and shows each agent working, its searches, and every hand-over. It needs Node.js for the first build.
+
+```powershell
+.\run_dashboard.ps1          # real agents, uses API credits
+.\run_dashboard.ps1 -Demo    # sample data, no API calls
+```
+
+If PowerShell blocks the script, use `powershell -ExecutionPolicy Bypass -File .\run_dashboard.ps1`.
+
+- Click an agent to see its input, output, searches and instructions.
+- Turn on **Pause between agents** to read or edit each output before the next agent gets it.
+- Run history lasts until the server stops. Saved files go to `outputs/` (demo: `outputs/demo/`).
+
+### How it works (for changes)
+
+- **The notebook stays the source of truth.** `dashboard/server/notebook_loader.py` executes only the definitions the dashboard needs (listed in `REQUIRED`), never the cells that run agents. Restart the server after editing the notebook. If you rename one of those names, update `REQUIRED`.
+- `instrumented.py` swaps `Runner`, `humanize_post` and `_tavily_extract` inside the loaded module for versions that emit events. `manager_run`, `polish_post` and `comment_run` run unchanged, so don't copy pipeline logic into the server.
+- An output edited during a pause also replaces the last assistant message in the `SQLiteSession`. Otherwise later agents would still see the original.
+- `runs.py` allows one active run at a time. `app.py` listens on 127.0.0.1 only and accepts only JSON POSTs, so other websites can't start paid runs.
+- `dashboard/web/` is React + TypeScript + Vite + Tailwind. `src/lib/run.ts` turns the event stream into UI state; node positions and connector paths are in `src/components/Canvas.tsx`.
+- Tests (no API calls): `venv\Scripts\python.exe -m unittest discover -s dashboard/server/tests -t .`
+- Frontend dev server: start the dashboard, then `npm --prefix dashboard/web run dev`.
 
 ## Key Tool: `tavily_search`
 
